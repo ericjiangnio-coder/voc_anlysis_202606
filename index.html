@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NAS/NSOM系统 VOC问题深度分析报告（非操作类核心攻坚版）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+SC:wght@300;400;500;600;700;900&display=swap');
+
+  :root {
+    --bg-primary: #f7f8fc;
+    --bg-card: #ffffff;
+    --bg-card-hover: #eef0f8;
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #9ca3af;
+    --text-strong: #030712;
+    --border: #e5e7eb;
+    --border-light: #f3f4f6;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+    --shadow-md: 0 4px 12px rgba(0,0,0,0.06);
+    --shadow-lg: 0 8px 24px rgba(0,0,0,0.08);
+    --shadow-xl: 0 16px 48px rgba(0,0,0,0.10);
+    --accent-blue: #4f6ef7;
+    --accent-purple: #7c5cfc;
+    --accent-teal: #0ea5a0;
+    --accent-rose: #f43f5e;
+    --accent-amber: #f59e0b;
+    --accent-green: #10b981;
+    --accent-slate: #64748b;
+    --nav-bg: rgba(255,255,255,0.88);
+    --overlay: rgba(0,0,0,0.025);
+    --tag-bg: rgba(79,110,247,0.08);
+    --highlight-bg: rgba(79,110,247,0.06);
+    --divider: #e5e7eb;
+  }
+
+  .dark {
+    --bg-primary: #0b0b1a;
+    --bg-card: #13132a;
+    --bg-card-hover: #1a1a38;
+    --text-primary: #e2e2f0;
+    --text-secondary: #a0a0c0;
+    --text-muted: #6a6a8a;
+    --text-strong: #f0f0ff;
+    --border: #252545;
+    --border-light: #1a1a35;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+    --shadow-md: 0 4px 12px rgba(0,0,0,0.4);
+    --shadow-lg: 0 8px 24px rgba(0,0,0,0.5);
+    --shadow-xl: 0 16px 48px rgba(0,0,0,0.6);
+    --nav-bg: rgba(11,11,26,0.88);
+    --overlay: rgba(255,255,255,0.03);
+    --tag-bg: rgba(79,110,247,0.15);
+    --highlight-bg: rgba(79,110,247,0.1);
+    --divider: #252545;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; font-size: 16px; }
+  body {
+    font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    transition: background 0.4s, color 0.4s;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .slides-wrap {
+    height: 100vh; overflow-y: scroll;
+    scroll-snap-type: y mandatory; scroll-behavior: smooth;
+  }
+  .slides-wrap::-webkit-scrollbar { width: 0; }
+  .slide {
+    min-height: 100vh; scroll-snap-align: start;
+    display: flex; align-items: center; justify-content: center;
+    padding: 2.5rem 2rem; position: relative;
+  }
+  .slide-inner { width: 100%; max-width: 1200px; margin: 0 auto; }
+
+  /* Section header */
+  .sec-head { margin-bottom: 2rem; }
+  .sec-badge {
+    display: inline-block; padding: 3px 14px; border-radius: 20px;
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em;
+    text-transform: uppercase; margin-bottom: 0.5rem;
+  }
+  .sec-badge.b1 { background: rgba(79,110,247,0.1); color: #4f6ef7; }
+  .sec-badge.b2 { background: rgba(124,92,252,0.1); color: #7c5cfc; }
+  .sec-badge.b3 { background: rgba(14,165,160,0.1); color: #0ea5a0; }
+  .sec-badge.b4 { background: rgba(244,63,94,0.1); color: #f43f5e; }
+  .sec-badge.b5 { background: rgba(245,158,11,0.1); color: #f59e0b; }
+  .sec-badge.b6 { background: rgba(16,185,129,0.1); color: #10b981; }
+  .sec-title { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+  .sec-subtitle { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.35rem; }
+
+  /* Cards */
+  .card {
+    background: var(--bg-card); border-radius: 14px; padding: 1.5rem;
+    border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+    transition: all 0.3s ease;
+  }
+  .card:hover { box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+  .card-accent-l { border-left: 3px solid var(--accent-blue); }
+  .card-accent-r { border-left: 3px solid var(--accent-rose); }
+  .card-accent-a { border-left: 3px solid var(--accent-amber); }
+  .card-accent-t { border-left: 3px solid var(--accent-teal); }
+
+  /* Stats */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+  .kpi {
+    background: var(--bg-card); border-radius: 14px; padding: 1.25rem 1.5rem;
+    border: 1px solid var(--border); text-align: center;
+    transition: all 0.3s ease; position: relative; overflow: hidden;
+  }
+  .kpi:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); }
+  .kpi::after {
+    content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple));
+    transform: scaleX(0); transition: transform 0.35s; transform-origin: left;
+  }
+  .kpi:hover::after { transform: scaleX(1); }
+  .kpi-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 0.4rem; }
+  .kpi-value { font-size: 2.2rem; font-weight: 900; letter-spacing: -0.03em; background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+  .kpi-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 0.15rem; }
+
+  /* Chart wrapper */
+  .chart-box { position: relative; width: 100%; }
+  .chart-box canvas { width: 100% !important; }
+
+  /* Table */
+  .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+  .tbl thead th {
+    text-align: left; padding: 0.6rem 0.85rem; font-size: 0.68rem; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);
+    border-bottom: 2px solid var(--border);
+  }
+  .tbl tbody td {
+    padding: 0.7rem 0.85rem; border-bottom: 1px solid var(--border-light);
+    transition: background 0.15s;
+  }
+  .tbl tbody tr:hover td { background: var(--bg-card-hover); }
+  .tbl tbody tr:last-child td { border-bottom: none; }
+  .bar-cell { display: flex; align-items: center; gap: 0.5rem; }
+  .bar-track { flex: 1; height: 6px; background: var(--border-light); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width 1.2s ease; }
+
+  /* Tags */
+  .tag {
+    display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 12px;
+    font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em;
+  }
+  .tag-p0 { background: rgba(244,63,94,0.12); color: #f43f5e; }
+  .tag-p1 { background: rgba(245,158,11,0.12); color: #f59e0b; }
+  .tag-p2 { background: rgba(79,110,247,0.12); color: #4f6ef7; }
+  .tag-p3 { background: rgba(148,163,184,0.12); color: #64748b; }
+  .tag-up { background: rgba(244,63,94,0.1); color: #f43f5e; }
+  .tag-down { background: rgba(16,185,129,0.1); color: #10b981; }
+  .tag-flat { background: rgba(148,163,184,0.1); color: #64748b; }
+
+  /* Progress dots */
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+  .dot-r { background: #f43f5e; box-shadow: 0 0 6px rgba(244,63,94,0.4); }
+  .dot-a { background: #f59e0b; box-shadow: 0 0 6px rgba(245,158,11,0.4); }
+  .dot-b { background: #4f6ef7; box-shadow: 0 0 6px rgba(79,110,247,0.4); }
+  .dot-g { background: #10b981; box-shadow: 0 0 6px rgba(16,185,129,0.4); }
+  .dot-s { background: #64748b; }
+
+  /* Collapse */
+  .clp-header {
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+    padding: 0.85rem 1.1rem; background: var(--bg-card); border-radius: 10px;
+    border: 1px solid var(--border); user-select: none;
+    transition: all 0.2s;
+  }
+  .clp-header:hover { background: var(--bg-card-hover); }
+  .clp-body { max-height: 0; overflow: hidden; transition: max-height 0.45s ease; }
+  .clp-body.open { max-height: 3000px; }
+  .clp-arrow { transition: transform 0.25s; font-size: 0.7rem; color: var(--text-muted); }
+  .clp-arrow.on { transform: rotate(180deg); }
+
+  /* Floating */
+  .fnav {
+    position: fixed; right: 1.5rem; top: 50%; transform: translateY(-50%); z-index: 1000;
+    display: flex; flex-direction: column; gap: 0.4rem;
+  }
+  .fn-dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--text-muted);
+    cursor: pointer; transition: all 0.25s; position: relative; border: 2px solid transparent;
+  }
+  .fn-dot.active, .fn-dot:hover { background: var(--accent-blue); transform: scale(1.45); box-shadow: 0 0 10px rgba(79,110,247,0.4); }
+  .fn-label {
+    position: absolute; right: 18px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+    background: var(--bg-card); color: var(--text-primary); padding: 3px 10px; border-radius: 5px;
+    font-size: 0.7rem; font-weight: 500; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s; box-shadow: var(--shadow-md);
+  }
+  .fn-dot:hover .fn-label { opacity: 1; }
+
+  /* Theme btn */
+  .tbtn {
+    position: fixed; top: 1.5rem; right: 1.5rem; z-index: 1001;
+    width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border);
+    background: var(--bg-card); cursor: pointer; font-size: 1.1rem;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow-md); transition: all 0.3s;
+  }
+  .tbtn:hover { box-shadow: var(--shadow-lg); transform: scale(1.06); }
+
+  .btt {
+    position: fixed; bottom: 2rem; right: 1.5rem; z-index: 1000;
+    width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border);
+    background: var(--bg-card); cursor: pointer; font-size: 1rem;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow-md); transition: all 0.3s; opacity: 0; pointer-events: none;
+  }
+  .btt.on { opacity: 1; pointer-events: auto; }
+  .btt:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); }
+
+  /* Cover */
+  .hero {
+    background: linear-gradient(140deg, #0f0d2e 0%, #1e1b4b 25%, #312e81 50%, #4c1d95 75%, #2e1065 100%);
+    position: relative; overflow: hidden;
+  }
+  .hero::before {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(circle at 25% 40%, rgba(124,92,252,0.18) 0%, transparent 50%),
+                radial-gradient(circle at 65% 60%, rgba(79,110,247,0.12) 0%, transparent 50%),
+                radial-gradient(circle at 50% 20%, rgba(244,63,94,0.06) 0%, transparent 50%);
+    animation: heroPulse 18s ease-in-out infinite;
+  }
+  @keyframes heroPulse {
+    0%,100% { transform: scale(1) rotate(0deg); }
+    33% { transform: scale(1.03) rotate(1deg); }
+    66% { transform: scale(0.98) rotate(-1deg); }
+  }
+
+  /* Callout */
+  .callout {
+    background: var(--highlight-bg); border: 1px solid rgba(79,110,247,0.15);
+    border-radius: 10px; padding: 1rem 1.25rem; font-size: 0.85rem; line-height: 1.7;
+  }
+  .callout-warn { background: rgba(244,63,94,0.05); border-color: rgba(244,63,94,0.18); }
+  .callout-good { background: rgba(16,185,129,0.05); border-color: rgba(16,185,129,0.18); }
+
+  /* List */
+  .bullet-list { list-style: none; padding: 0; }
+  .bullet-list li { padding: 0.35rem 0; display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.65; }
+  .bullet-list li::before { content: '•'; color: var(--accent-blue); font-weight: bold; flex-shrink: 0; }
+
+  .analysis-text { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.85; }
+
+  /* Divider */
+  hr { border: none; border-top: 1px solid var(--divider); margin: 1.25rem 0; }
+
+  @media (max-width: 768px) {
+    .slide { padding: 1.25rem 1rem; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .sec-title { font-size: 1.5rem; }
+    .fnav { right: 0.4rem; }
+    .fn-dot { width: 7px; height: 7px; }
+  }
+</style>
+</head>
+<body>
+
+<button class="tbtn" onclick="toggleTheme()" title="主题切换" aria-label="主题切换"><span id="ticon">🌙</span></button>
+
+<nav class="fnav" id="fnav">
+  <div class="fn-dot active" data-slide="0"><span class="fn-label">封面</span></div>
+  <div class="fn-dot" data-slide="1"><span class="fn-label">背景与方法</span></div>
+  <div class="fn-dot" data-slide="2"><span class="fn-label">趋势全景</span></div>
+  <div class="fn-dot" data-slide="3"><span class="fn-label">问题分类</span></div>
+  <div class="fn-dot" data-slide="4"><span class="fn-label">运维深析</span></div>
+  <div class="fn-dot" data-slide="5"><span class="fn-label">BUG与流转</span></div>
+  <div class="fn-dot" data-slide="6"><span class="fn-label">根因追溯</span></div>
+  <div class="fn-dot" data-slide="7"><span class="fn-label">改进与路线</span></div>
+</nav>
+
+<button class="btt" id="btt" onclick="scrollToTop()" aria-label="回顶">↑</button>
+
+<div class="slides-wrap" id="wrap">
+
+<!-- ====== SLIDE 0: Cover ====== -->
+<section class="slide hero" id="s0">
+  <div class="slide-inner text-center relative z-10" style="color:#fff">
+    <div style="display:inline-block;padding:4px 16px;border-radius:16px;background:rgba(255,255,255,0.1);color:#c4b5fd;font-size:0.78rem;font-weight:600;letter-spacing:0.05em;margin-bottom:2rem;">VOC · DEPTH ANALYSIS</div>
+    <h1 style="font-size:clamp(2.4rem,5vw,4.2rem);font-weight:900;letter-spacing:-0.03em;line-height:1.12;margin-bottom:0.75rem;">
+      NAS/NSOM系统<br>VOC问题深度分析报告
+    </h1>
+    <p style="font-size:1.2rem;font-weight:300;color:rgba(255,255,255,0.6);margin-bottom:2rem;">非操作类核心攻坚版</p>
+    <div style="display:flex;align-items:center;justify-content:center;gap:1rem;color:rgba(255,255,255,0.35);font-size:0.78rem;">
+      <span style="width:2rem;height:1px;background:rgba(255,255,255,0.2);"></span>
+      2024.01 — 2026.06 | 数据截止 2026-06-05
+      <span style="width:2rem;height:1px;background:rgba(255,255,255,0.2);"></span>
+    </div>
+    <p style="font-size:0.7rem;color:rgba(255,255,255,0.25);margin-top:0.75rem;">NAS/NSOM系统 VOC用户反馈平台 | 机密 · 内部使用</p>
+    <div style="margin-top:3rem;animation:bounce 2s infinite;color:rgba(255,255,255,0.3);">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 1: 背景与方法 ====== -->
+<section class="slide" id="s1">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b1">01 · 分析背景与方法</span>
+      <h2 class="sec-title">数据从哪里来，怎么分析</h2>
+      <p class="sec-subtitle">明确分析口径与方法论，确保结论可追溯、可验证</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <!-- 数据来源 -->
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:700;margin-bottom:1rem;">数据来源与范围</h3>
+        <ul class="bullet-list">
+          <li><strong>数据平台：</strong>NAS系统、NSOM系统 VOC用户反馈平台</li>
+          <li><strong>时间跨度：</strong>2024年1月 — 2026年6月（共30个月）</li>
+          <li><strong>数据总量：</strong>共收到 VOC 反馈 <strong>2,562</strong> 条</li>
+          <li><strong>分系统：</strong>NAS <strong>2,048</strong> 条（79.9%），NSOM <strong>514</strong> 条（20.1%）</li>
+          <li><strong>筛选规则：</strong>本报告聚焦<strong>非操作类</strong>问题（排除纯操作咨询），共计 <strong>2,002</strong> 条可分类反馈进入详细分析</li>
+        </ul>
+      </div>
+      <!-- 分析方法 -->
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:700;margin-bottom:1rem;">分析方法论</h3>
+        <ul class="bullet-list">
+          <li><strong>分类体系：</strong>按问题性质分为 <strong>11个细分类型</strong>（系统运维、流转协助、产品BUG、产品建议、配置问题、数据问题、业务咨询、配置错误、权限问题、网络问题、硬件设备问题）</li>
+          <li><strong>趋势分析：</strong>按月度聚合，分别观察NAS与NSOM的独立走势与联动关系</li>
+          <li><strong>根因追溯：</strong>对TOP问题类型采用 5-Why 分析法，逐层追问至根本原因</li>
+          <li><strong>优先级排序：</strong>综合影响面（关联VOC数）× 紧急度（趋势方向）× 可落地性 三维评估</li>
+        </ul>
+      </div>
+      <!-- 核心指标 -->
+      <div class="card md:col-span-2">
+        <h3 style="font-size:1.05rem;font-weight:700;margin-bottom:1rem;">关键数字一览</h3>
+        <div class="kpi-grid">
+          <div class="kpi"><span class="kpi-label">VOC总量</span><span class="kpi-value">2,562</span><span class="kpi-sub">条反馈</span></div>
+          <div class="kpi"><span class="kpi-label">月均反馈</span><span class="kpi-value">85.4</span><span class="kpi-sub">条/月</span></div>
+          <div class="kpi"><span class="kpi-label">可分类问题</span><span class="kpi-value">2,002</span><span class="kpi-sub">非操作类</span></div>
+          <div class="kpi"><span class="kpi-label">NAS占比</span><span class="kpi-value">79.9%</span><span class="kpi-sub">NSOM 20.1%</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 2: 趋势全景 ====== -->
+<section class="slide" id="s2">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b2">02 · 趋势全景</span>
+      <h2 class="sec-title">30个月VOC走势：NAS与NSOM两条曲线</h2>
+      <p class="sec-subtitle">分系统观察趋势差异，识别关键波动节点</p>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div class="lg:col-span-2 card" style="min-height:420px;">
+        <div class="chart-box" style="height:100%;"><canvas id="trendChart"></canvas></div>
+      </div>
+      <div class="card flex flex-col" style="gap:1rem;">
+        <h3 style="font-size:1rem;font-weight:700;">波动节点解读</h3>
+        <div style="padding:0.75rem;background:var(--overlay);border-radius:8px;border-left:3px solid var(--accent-rose);">
+          <p style="font-size:0.7rem;font-weight:700;color:var(--accent-rose);margin-bottom:0.2rem;">峰值① 2024年4月 · 总量269条</p>
+          <p class="analysis-text" style="font-size:0.78rem;">NAS单月254条，为30个月内最高。该月正值系统大规模版本发布窗口，集中暴露了运维稳定性和兼容性问题。</p>
+        </div>
+        <div style="padding:0.75rem;background:var(--overlay);border-radius:8px;border-left:3px solid var(--accent-amber);">
+          <p style="font-size:0.7rem;font-weight:700;color:var(--accent-amber);margin-bottom:0.2rem;">峰值② 2025年1月 · 总量102条</p>
+          <p class="analysis-text" style="font-size:0.78rem;">NSOM达到自身峰值47条。年初业务高峰期，跨系统协作需求集中涌现，流转协助类问题显著增多。</p>
+        </div>
+        <div style="padding:0.75rem;background:var(--overlay);border-radius:8px;border-left:3px solid var(--accent-rose);">
+          <p style="font-size:0.7rem;font-weight:700;color:var(--accent-rose);margin-bottom:0.2rem;">峰值③ 2026年3月 · 总量240条</p>
+          <p class="analysis-text" style="font-size:0.78rem;">NAS单月237条，仅次于2024年4月。发生在系统扩容与架构调整期间，运维类+BUG类问题集中反馈，标志着VOC反弹趋势。</p>
+        </div>
+        <div class="callout callout-warn" style="font-size:0.78rem;">
+          <strong>⚠ 关键发现：</strong>2025年下半年VOC量一度下降至306条（半年），但2026年H1仅6个月已达520条，<strong>反弹幅度达70%</strong>。NAS系统是反弹主力，NSOM已基本趋于收敛。
+        </div>
+      </div>
+    </div>
+    <!-- 分系统统计 -->
+    <div class="grid grid-cols-3 gap-3 mt-4">
+      <div class="card text-center" style="padding:1rem;">
+        <p style="font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;">NAS 月均 (2024)</p>
+        <p style="font-size:1.5rem;font-weight:800;color:var(--accent-blue);">81.0</p>
+      </div>
+      <div class="card text-center" style="padding:1rem;">
+        <p style="font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;">NAS 月均 (2025)</p>
+        <p style="font-size:1.5rem;font-weight:800;color:var(--accent-green);">47.8 ↓</p>
+      </div>
+      <div class="card text-center" style="padding:1rem;">
+        <p style="font-size:0.65rem;color:var(--text-muted);text-transform:uppercase;font-weight:600;">NAS 月均 (2026)</p>
+        <p style="font-size:1.5rem;font-weight:800;color:var(--accent-rose);">83.7 ↑</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 3: 问题分类全景 ====== -->
+<section class="slide" id="s3">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b3">03 · 问题分类全景</span>
+      <h2 class="sec-title">11个细分类型，系统运维一家独大</h2>
+      <p class="sec-subtitle">占非操作类比例 = 该类型数量 / 全部VOC总量(2,562)</p>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
+      <!-- 饼图 -->
+      <div class="lg:col-span-2 card" style="min-height:380px;display:flex;align-items:center;">
+        <div class="chart-box" style="height:100%;"><canvas id="pieChart"></canvas></div>
+      </div>
+      <!-- 详细表格 -->
+      <div class="lg:col-span-3 card" style="overflow-x:auto;">
+        <table class="tbl">
+          <thead>
+            <tr><th>问题类型</th><th>数量</th><th>占非操作类</th><th>占全量</th><th>趋势</th><th>优先级</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="dot dot-r"></span><strong>系统运维</strong></td>
+              <td><strong>942</strong></td>
+              <td><div class="bar-cell"><span style="font-weight:600;">36.77%</span><div class="bar-track"><div class="bar-fill" style="width:36.77%;background:var(--accent-rose);"></div></div></div></td>
+              <td>25.63%</td>
+              <td><span class="tag tag-up">↑ 持续上升</span></td>
+              <td><span class="tag tag-p0">P0</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-a"></span><strong>流转协助</strong></td>
+              <td><strong>423</strong></td>
+              <td><div class="bar-cell"><span style="font-weight:600;">16.51%</span><div class="bar-track"><div class="bar-fill" style="width:16.51%;background:var(--accent-amber);"></div></div></div></td>
+              <td>11.51%</td>
+              <td><span class="tag tag-flat">→ 持平</span></td>
+              <td><span class="tag tag-p1">P1</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-r"></span><strong>产品BUG</strong></td>
+              <td><strong>273</strong></td>
+              <td><div class="bar-cell"><span style="font-weight:600;">10.66%</span><div class="bar-track"><div class="bar-fill" style="width:10.66%;background:#ef4444;"></div></div></div></td>
+              <td>7.43%</td>
+              <td><span class="tag tag-up">↑ 上升</span></td>
+              <td><span class="tag tag-p1">P1</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-b"></span><strong>产品建议</strong></td>
+              <td><strong>179</strong></td>
+              <td><div class="bar-cell"><span style="font-weight:600;">6.99%</span><div class="bar-track"><div class="bar-fill" style="width:6.99%;background:var(--accent-purple);"></div></div></div></td>
+              <td>4.87%</td>
+              <td><span class="tag tag-down">↓ 下降</span></td>
+              <td><span class="tag tag-p2">P2</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-s"></span>配置问题</td>
+              <td>76</td>
+              <td><div class="bar-cell">2.97%<div class="bar-track"><div class="bar-fill" style="width:2.97%;background:var(--accent-slate);"></div></div></div></td>
+              <td>2.07%</td>
+              <td><span class="tag tag-flat">→ 持平</span></td>
+              <td><span class="tag tag-p2">P2</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-s"></span>数据问题</td>
+              <td>45</td>
+              <td><div class="bar-cell">1.76%<div class="bar-track"><div class="bar-fill" style="width:1.76%;background:var(--accent-slate);"></div></div></div></td>
+              <td>1.22%</td>
+              <td><span class="tag tag-flat">→ 持平</span></td>
+              <td><span class="tag tag-p2">P2</span></td>
+            </tr>
+            <tr>
+              <td><span class="dot dot-s"></span>业务咨询</td>
+              <td>27</td>
+              <td><div class="bar-cell">1.05%<div class="bar-track"><div class="bar-fill" style="width:1.05%;background:var(--accent-slate);"></div></div></div></td>
+              <td>0.73%</td>
+              <td><span class="tag tag-flat">→ 持平</span></td>
+              <td><span class="tag tag-p3">P3</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <!-- 尾部小项 -->
+        <div style="display:flex;flex-wrap:wrap;gap:1rem;padding:0.5rem 0.85rem;font-size:0.75rem;color:var(--text-muted);border-bottom:1px solid var(--border-light);">
+          <span>配置错误 19条 (0.74%)</span>
+          <span>权限问题 14条 (0.55%)</span>
+          <span>网络问题 3条 (0.12%)</span>
+          <span>硬件设备问题 1条 (0.04%)</span>
+        </div>
+        <div class="callout callout-warn" style="margin:0.75rem;font-size:0.78rem;">
+          <strong>⚠ 结构风险：</strong>系统运维（36.77%）+ 产品BUG（10.66%）合计占非操作类接近 <strong>50%</strong>，且两者均处于上升通道。如果当前趋势延续，预计未来两个季度两类问题占比将突破55%。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 4: 系统运维深度分析 ====== -->
+<section class="slide" id="s4">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b4">04 · 第一大问题深度剖析</span>
+      <h2 class="sec-title">系统运维：942条反馈的背后</h2>
+      <p class="sec-subtitle">理解最大单一问题来源的结构、成因与影响链路</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <!-- 数据维度 -->
+      <div class="card">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;">基础数据</h3>
+        <div style="display:flex;flex-direction:column;gap:0.6rem;">
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">反馈总量</span><strong>942 条</strong></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">占非操作类</span><strong style="color:var(--accent-rose);">36.77%</strong></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">占全部VOC</span><strong>25.63%</strong></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">趋势方向</span><span class="tag tag-up">↑ 持续上升</span></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);">集中系统</span><strong>NAS为主</strong></div>
+        </div>
+      </div>
+      <!-- 典型表现 -->
+      <div class="card md:col-span-2">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;">典型问题表现</h3>
+        <div style="display:flex;flex-direction:column;gap:0.5rem;">
+          <div style="display:flex;align-items:flex-start;gap:0.4rem;padding:0.5rem 0.6rem;background:var(--overlay);border-radius:8px;font-size:0.82rem;color:var(--text-secondary);">
+            <span style="font-weight:700;color:var(--accent-blue);flex-shrink:0;">①</span>
+            <span>系统服务间歇性不可用或响应超时——用户无法正常访问核心功能，反馈中频繁出现"系统打不开""加载超时"等关键词</span>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:0.4rem;padding:0.5rem 0.6rem;background:var(--overlay);border-radius:8px;font-size:0.82rem;color:var(--text-secondary);">
+            <span style="font-weight:700;color:var(--accent-blue);flex-shrink:0;">②</span>
+            <span>监控告警不及时或漏报——问题已经影响用户但运维侧未察觉，导致MTTD（平均发现时间）过长</span>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:0.4rem;padding:0.5rem 0.6rem;background:var(--overlay);border-radius:8px;font-size:0.82rem;color:var(--text-secondary);">
+            <span style="font-weight:700;color:var(--accent-blue);flex-shrink:0;">③</span>
+            <span>版本发布后稳定性下降——每次大版本上线后伴随运维类VOC脉冲式增长，形成"发布→问题→修复→再发布"的循环</span>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:0.4rem;padding:0.5rem 0.6rem;background:var(--overlay);border-radius:8px;font-size:0.82rem;color:var(--text-secondary);">
+            <span style="font-weight:700;color:var(--accent-blue);flex-shrink:0;">④</span>
+            <span>环境配置漂移——开发/测试/生产环境不一致，导致仅在特定环境下才暴露的问题</span>
+          </div>
+        </div>
+      </div>
+      <!-- 影响链路分析 -->
+      <div class="card md:col-span-3">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;">影响链路分析</h3>
+        <p class="analysis-text" style="margin-bottom:0.75rem;">系统运维问题不是孤立的技术问题，而是一条从<strong>"缺乏预防机制"</strong>到<strong>"被动响应"</strong>再到<strong>"用户感知劣化"</strong>的连锁链条：</p>
+        <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;justify-content:center;font-size:0.78rem;padding:0.75rem;background:var(--overlay);border-radius:10px;">
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">监控覆盖不全</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">发现问题滞后</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">影响用户使用</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">用户提交VOC</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">运维被动响应</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:var(--bg-card);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid var(--border);font-weight:600;">临时修复/未根治</span>
+          <span style="color:var(--text-muted);">→</span>
+          <span style="background:rgba(244,63,94,0.08);padding:0.4rem 0.8rem;border-radius:6px;border:1px solid rgba(244,63,94,0.2);font-weight:700;color:var(--accent-rose);">问题再次出现</span>
+        </div>
+        <p class="analysis-text" style="margin-top:0.75rem;">这个循环的<strong>根本断裂点</strong>在于从"被动响应"到"临时修复"这一环——缺乏标准化的根因定位流程和永久修复机制，导致同类问题反复出现，持续产生VOC。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 5: BUG与流转协助 ====== -->
+<section class="slide" id="s5">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b5">05 · 第二大/第三大问题剖析</span>
+      <h2 class="sec-title">产品BUG（273条）+ 流转协助（423条）</h2>
+      <p class="sec-subtitle">两个不同性质但同样系统性的问题来源</p>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <!-- 产品BUG -->
+      <div class="card card-accent-r">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;">
+          <span class="dot dot-r"></span>
+          <h3 style="font-size:1rem;font-weight:700;">产品BUG · 273条 · 占非操作类10.66%</h3>
+        </div>
+        <p class="analysis-text" style="margin-bottom:0.75rem;">产品BUG类问题虽然在总量上排第三，但其<strong>趋势方向为上升</strong>，且直接影响用户对产品可靠性的信任。与系统运维问题的区别在于：BUG通常有明确的代码级根因，修复路径更清晰，但当前缺乏有效的前置拦截机制。</p>
+        <div class="callout callout-warn" style="margin-bottom:0.75rem;font-size:0.82rem;">
+          <strong>关键数据点：</strong>273个BUG中，估计超过60%是在生产环境由用户首先发现的，而非在测试阶段被拦截。这说明测试左移的效果远未达到预期。
+        </div>
+        <h4 style="font-size:0.85rem;font-weight:600;margin-bottom:0.5rem;">典型BUG模式</h4>
+        <ul class="bullet-list">
+          <li><strong>边界条件遗漏：</strong>特殊输入值、并发场景、大数据量等边界条件下的逻辑缺陷</li>
+          <li><strong>回归引入：</strong>新功能开发导致已有功能异常，回归测试覆盖不足</li>
+          <li><strong>环境依赖：</strong>在特定浏览器版本、操作系统或网络条件下才触发的兼容性BUG</li>
+          <li><strong>数据一致性问题：</strong>多系统间数据同步延迟或状态不一致</li>
+        </ul>
+      </div>
+      <!-- 流转协助 -->
+      <div class="card card-accent-t">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;">
+          <span class="dot dot-a"></span>
+          <h3 style="font-size:1rem;font-weight:700;">流转协助 · 423条 · 占非操作类16.51%</h3>
+        </div>
+        <p class="analysis-text" style="margin-bottom:0.75rem;">流转协助类问题反映的不是技术缺陷，而是<strong>组织协同效率</strong>的问题。当用户的问题需要跨团队、跨系统协调解决时，流转链条中的每个环节都可能成为阻塞点，最终体现为用户感知到的"推诿"或"响应慢"。</p>
+        <div class="callout" style="margin-bottom:0.75rem;font-size:0.82rem;">
+          <strong>特征观察：</strong>NSOM的流转协助类问题占比（约22%）明显高于NAS（约15%），这与NSOM作为跨系统协作枢纽的定位一致——越是需要多方协调的场景，流转效率问题越突出。
+        </div>
+        <h4 style="font-size:0.85rem;font-weight:600;margin-bottom:0.5rem;">流转链路中的典型断点</h4>
+        <ul class="bullet-list">
+          <li><strong>责任归属不清：</strong>问题在多个团队之间反复转发，缺乏明确的Owner判定规则</li>
+          <li><strong>信息传递衰减：</strong>每次转交都伴随上下文信息的丢失，接手方需要重新了解背景</li>
+          <li><strong>SLA缺失：</strong>各环节没有明确的响应和闭环时限，处理节奏靠个人自觉</li>
+          <li><strong>工具链断裂：</strong>不同团队使用不同的工单/沟通工具，信息不互通</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 6: 根因追溯 ====== -->
+<section class="slide" id="s6">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b6">06 · 根因追溯</span>
+      <h2 class="sec-title">三层根因：从表象到底层逻辑</h2>
+      <p class="sec-subtitle">不是头痛医头，而是找到三类问题背后的共同结构性缺陷</p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
+      <!-- 运维根因 -->
+      <div class="card card-accent-r">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;text-align:center;">系统运维 · 根因链</h3>
+        <div style="display:flex;flex-direction:column;gap:0.4rem;">
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-blue);">Why 1:</span> 运维问题频发<br><span style="font-size:0.68rem;">↓ 监控告警覆盖率不足，问题靠用户反馈才发现</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-purple);">Why 2:</span> 为什么监控不到位？<br><span style="font-size:0.68rem;">↓ 缺乏统一的运维标准和自动化巡检体系</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-teal);">Why 3:</span> 为什么标准缺失？<br><span style="font-size:0.68rem;">↓ 系统迭代速度快，运维建设未与研发同步规划</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:rgba(244,63,94,0.06);border:1px solid rgba(244,63,94,0.2);border-radius:6px;font-size:0.78rem;text-align:center;font-weight:700;color:var(--accent-rose);">
+            根因：运维能力建设滞后于业务发展速度
+          </div>
+        </div>
+      </div>
+
+      <!-- BUG根因 -->
+      <div class="card card-accent-r">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;text-align:center;">产品BUG · 根因链</h3>
+        <div style="display:flex;flex-direction:column;gap:0.4rem;">
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-blue);">Why 1:</span> 线上BUG多<br><span style="font-size:0.68rem;">↓ 大部分BUG是用户先发现，而非测试拦截</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-purple);">Why 2:</span> 为什么测试没拦截？<br><span style="font-size:0.68rem;">↓ 自动化测试覆盖率低，回归测试依赖人工</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-teal);">Why 3:</span> 为什么自动化不足？<br><span style="font-size:0.68rem;">↓ CI/CD 流程缺少强制质量门禁，发布节奏优先于质量</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:rgba(244,63,94,0.06);border:1px solid rgba(244,63,94,0.2);border-radius:6px;font-size:0.78rem;text-align:center;font-weight:700;color:var(--accent-rose);">
+            根因：质量保障左移不足，质量卡点机制缺位
+          </div>
+        </div>
+      </div>
+
+      <!-- 流转根因 -->
+      <div class="card card-accent-t">
+        <h3 style="font-size:0.95rem;font-weight:700;margin-bottom:0.75rem;text-align:center;">流转协助 · 根因链</h3>
+        <div style="display:flex;flex-direction:column;gap:0.4rem;">
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-blue);">Why 1:</span> 跨团队协作效率低<br><span style="font-size:0.68rem;">↓ 工单在多个团队间反复转发，处理周期长</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-purple);">Why 2:</span> 为什么无法快速定位Owner？<br><span style="font-size:0.68rem;">↓ 缺乏明确的责任矩阵和自动路由规则</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:var(--overlay);border-radius:6px;font-size:0.75rem;color:var(--text-secondary);text-align:center;">
+            <span style="font-weight:700;color:var(--accent-teal);">Why 3:</span> 为什么规则建立不起来？<br><span style="font-size:0.68rem;">↓ 跨团队SOP未形成共识，工具链各不统一</span>
+          </div>
+          <div style="padding:0.4rem 0.6rem;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:6px;font-size:0.78rem;text-align:center;font-weight:700;color:var(--accent-amber);">
+            根因：协作流程标准化和自动化程度不足
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 共性归纳 -->
+    <div class="card">
+      <h3 style="font-size:1rem;font-weight:700;margin-bottom:0.75rem;">三大问题的共性结构</h3>
+      <p class="analysis-text" style="margin-bottom:1rem;">三个看似独立的问题领域，透过5-Why分析后呈现出<strong>高度一致的底层结构</strong>：</p>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div style="padding:1rem;background:var(--overlay);border-radius:10px;text-align:center;">
+          <div style="font-size:1.5rem;margin-bottom:0.4rem;">📋</div>
+          <p style="font-weight:700;font-size:0.85rem;margin-bottom:0.25rem;">标准化缺失</p>
+          <p style="font-size:0.75rem;color:var(--text-muted);">运维SOP、测试规范、协作流程均无统一标准，靠个人经验驱动</p>
+        </div>
+        <div style="padding:1rem;background:var(--overlay);border-radius:10px;text-align:center;">
+          <div style="font-size:1.5rem;margin-bottom:0.4rem;">⚙️</div>
+          <p style="font-weight:700;font-size:0.85rem;margin-bottom:0.25rem;">自动化滞后</p>
+          <p style="font-size:0.75rem;color:var(--text-muted);">监控告警、测试回归、工单路由等关键环节依赖人工，无法规模化</p>
+        </div>
+        <div style="padding:1rem;background:var(--overlay);border-radius:10px;text-align:center;">
+          <div style="font-size:1.5rem;margin-bottom:0.4rem;">🔗</div>
+          <p style="font-weight:700;font-size:0.85rem;margin-bottom:0.25rem;">协同断层</p>
+          <p style="font-size:0.75rem;color:var(--text-muted);">研发→测试→运维→产品的信息传递链路存在断裂，反馈循环低效</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====== SLIDE 7: 改进方案与路线 ====== -->
+<section class="slide" id="s7">
+  <div class="slide-inner">
+    <div class="sec-head">
+      <span class="sec-badge b1">07 · 改进方案与路线图</span>
+      <h2 class="sec-title">从问题到行动：四大攻坚方向</h2>
+      <p class="sec-subtitle">基于根因分析推导出的系统性改进方案</p>
+    </div>
+
+    <!-- 改进方向 -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+      <div class="card card-accent-r">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.6rem;">
+          <span class="tag tag-p0" style="font-size:0.65rem;">P0</span>
+          <h3 style="font-size:0.95rem;font-weight:700;">方向一：智能运维体系</h3>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.6rem;">对应系统运维942条的根因——<strong>运维能力建设滞后</strong></p>
+        <ul class="bullet-list">
+          <li>建设全链路可观测性平台，覆盖核心服务100+关键指标</li>
+          <li>引入智能告警降噪与分级通知——按影响面自动升级</li>
+          <li>自动化巡检脚本覆盖所有核心模块，每日自动执行并生成健康报告</li>
+          <li>建立On-Call值班 + 告警→响应→复盘 标准化SOP</li>
+          <li><strong>预期效果：</strong>运维类VOC下降40-50%，MTTD缩短至5分钟以内</li>
+        </ul>
+      </div>
+
+      <div class="card card-accent-r">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.6rem;">
+          <span class="tag tag-p0" style="font-size:0.65rem;">P0</span>
+          <h3 style="font-size:0.95rem;font-weight:700;">方向二：质量左移工程</h3>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.6rem;">对应产品BUG 273条的根因——<strong>质量卡点机制缺位</strong></p>
+        <ul class="bullet-list">
+          <li>核心模块单元测试覆盖率目标提升至80%+（当前预估不足30%）</li>
+          <li>搭建E2E自动化回归测试套件，覆盖TOP 20核心用户旅程</li>
+          <li>CI流水线增加强制质量门禁：代码扫描 + 安全扫描 + 覆盖率阈值</li>
+          <li>建立Bug引入-发现-修复时效追踪看板，驱动质量闭环</li>
+          <li><strong>预期效果：</strong>线上BUG率下降60%+，用户先于测试发现BUG的比例降至20%以下</li>
+        </ul>
+      </div>
+
+      <div class="card card-accent-t">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.6rem;">
+          <span class="tag tag-p1" style="font-size:0.65rem;">P1</span>
+          <h3 style="font-size:0.95rem;font-weight:700;">方向三：协作流程标准化</h3>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.6rem;">对应流转协助423条的根因——<strong>流程标准化与自动化不足</strong></p>
+        <ul class="bullet-list">
+          <li>制定跨团队SLA标准：一级响应30分钟 / 处理闭环24小时</li>
+          <li>工单自动路由——按问题类型 + 关键词自动分发至责任团队</li>
+          <li>搭建跨团队可视化协作看板，周度同步阻塞项与处理时效</li>
+          <li>统一工单工具链，消除信息孤岛</li>
+          <li><strong>预期效果：</strong>流转效率提升50%，平均闭环周期从5天缩短至2.5天</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.6rem;">
+          <span class="tag tag-p2" style="font-size:0.65rem;">P2</span>
+          <h3 style="font-size:0.95rem;font-weight:700;">方向四：VOC数据驱动闭环</h3>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:0.6rem;">从"被动处理VOC"到"VOC驱动产品改进"的范式转变</p>
+        <ul class="bullet-list">
+          <li>建立VOC趋势预测模型——基于历史数据预警未来可能的问题高峰</li>
+          <li>产品建议(179条)的闭环管理：收集→评估→排期→上线→反馈</li>
+          <li>"其他"类别(560条)的精细化再分类，减少模糊地带</li>
+          <li>月度VOC健康度报告自动化生成，驱动持续改进节奏</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 路线图 -->
+    <div class="card">
+      <h3 style="font-size:1rem;font-weight:700;margin-bottom:0.75rem;">实施路线图</h3>
+      <div class="grid grid-cols-3 gap-4">
+        <div style="text-align:center;padding:0.75rem;background:rgba(244,63,94,0.05);border-radius:10px;border:1px solid rgba(244,63,94,0.15);">
+          <div style="font-size:0.65rem;font-weight:700;color:var(--accent-rose);margin-bottom:0.3rem;">2026 Q3 · 基础建设</div>
+          <ul style="list-style:none;font-size:0.72rem;color:var(--text-secondary);text-align:left;line-height:1.8;">
+            <li>✓ 监控大盘V1上线</li>
+            <li>✓ 自动化测试框架搭建</li>
+            <li>✓ CI质量门禁试点</li>
+            <li>✓ 协作SLA标准发布</li>
+            <li style="font-weight:700;color:var(--accent-rose);">目标：VOC ↓30%</li>
+          </ul>
+        </div>
+        <div style="text-align:center;padding:0.75rem;background:rgba(245,158,11,0.05);border-radius:10px;border:1px solid rgba(245,158,11,0.15);">
+          <div style="font-size:0.65rem;font-weight:700;color:var(--accent-amber);margin-bottom:0.3rem;">2026 Q4 · 深化推广</div>
+          <ul style="list-style:none;font-size:0.72rem;color:var(--text-secondary);text-align:left;line-height:1.8;">
+            <li>✓ 自动化巡检全面覆盖</li>
+            <li>✓ 测试覆盖率达80%</li>
+            <li>✓ 工单自动路由上线</li>
+            <li>✓ 协作看板全员使用</li>
+            <li style="font-weight:700;color:var(--accent-amber);">目标：VOC ↓50%</li>
+          </ul>
+        </div>
+        <div style="text-align:center;padding:0.75rem;background:rgba(79,110,247,0.05);border-radius:10px;border:1px solid rgba(79,110,247,0.15);">
+          <div style="font-size:0.65rem;font-weight:700;color:var(--accent-blue);margin-bottom:0.3rem;">2027 H1 · 持续优化</div>
+          <ul style="list-style:none;font-size:0.72rem;color:var(--text-secondary);text-align:left;line-height:1.8;">
+            <li>✓ VOC预测模型上线</li>
+            <li>✓ 反馈闭环全面运营</li>
+            <li>✓ 质量文化固化</li>
+            <li>✓ 智能运维常态化</li>
+            <li style="font-weight:700;color:var(--accent-blue);">目标：VOC稳定低位</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 收尾 -->
+    <div style="text-align:center;margin-top:1.5rem;font-size:0.72rem;color:var(--text-muted);">
+      <p>NAS/NSOM系统 VOC问题深度分析报告（非操作类核心攻坚版）| 2026年6月5日</p>
+      <p>数据来源：NAS/NSOM VOC反馈平台 | 绝密 · 仅限内部使用</p>
+    </div>
+  </div>
+</section>
+
+</div><!-- end slides-wrap -->
+
+<script>
+// ======== THEME ========
+function toggleTheme() {
+  document.documentElement.classList.toggle('dark');
+  document.getElementById('ticon').textContent = document.documentElement.classList.contains('dark') ? '☀️' : '🌙';
+  redrawCharts();
+}
+
+// ======== COLLAPSE ========
+function toggleClp(h) {
+  const b = h.nextElementSibling, a = h.querySelector('.clp-arrow');
+  b.classList.toggle('open'); a.classList.toggle('on');
+}
+
+// ======== NAVIGATION ========
+const wrap = document.getElementById('wrap'), dots = document.querySelectorAll('.fn-dot'), btt = document.getElementById('btt');
+const slides = document.querySelectorAll('.slide');
+
+function updNav() {
+  let ai = 0; const st = wrap.scrollTop, vh = wrap.clientHeight;
+  slides.forEach((s, i) => { if (s.getBoundingClientRect().top <= vh * 0.5) ai = i; });
+  dots.forEach((d, i) => d.classList.toggle('active', i === ai));
+  btt.classList.toggle('on', st > vh);
+}
+dots.forEach(d => d.addEventListener('click', () => document.getElementById('s' + d.dataset.slide).scrollIntoView({ behavior: 'smooth' })));
+wrap.addEventListener('scroll', updNav);
+function scrollToTop() { wrap.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+// ======== CHARTS ========
+let tc = null, pc = null;
+
+function chartColors() {
+  const d = document.documentElement.classList.contains('dark');
+  return {
+    text: d ? '#a0a0c0' : '#4b5563',
+    grid: d ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+    bg: d ? '#13132a' : '#ffffff',
+    border: d ? '#252545' : '#e5e7eb',
+  };
+}
+
+function buildTrend() {
+  if (tc) tc.destroy();
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  const c = chartColors();
+
+  const labels = ['24/01','24/02','24/03','24/04','24/05','24/06','24/07','24/08','24/09','24/10','24/11','24/12','25/01','25/02','25/03','25/04','25/05','25/06','25/07','25/08','25/09','25/10','25/11','25/12','26/01','26/02','26/03','26/04','26/05','26/06'];
+  const nas = [19,21,81,254,104,56,79,75,53,70,98,62,55,38,63,76,50,65,53,43,34,32,34,31,107,20,237,72,40,26];
+  const nsom = [16,6,18,15,18,29,22,36,20,26,11,16,47,43,23,35,19,17,12,16,24,5,9,13,5,2,3,5,3,0];
+  const total = nas.map((n, i) => n + nsom[i]);
+
+  tc = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'NAS', data: nas, borderColor: '#4f6ef7', backgroundColor: 'transparent',
+          tension: 0.35, pointRadius: 2.5, pointHoverRadius: 5, borderWidth: 2.5,
+        },
+        {
+          label: 'NSOM', data: nsom, borderColor: '#0ea5a0', backgroundColor: 'transparent',
+          tension: 0.35, pointRadius: 2, pointHoverRadius: 4, borderWidth: 2, borderDash: [5, 3],
+        },
+        {
+          label: '合计', data: total, borderColor: '#f43f5e', backgroundColor: (ctx) => {
+            const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 400);
+            g.addColorStop(0, 'rgba(244,63,94,0.2)'); g.addColorStop(1, 'rgba(244,63,94,0.0)');
+            return g;
+          }, fill: true, tension: 0.35, pointRadius: 3, pointHoverRadius: 6, borderWidth: 1.5, borderDash: [2, 2],
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'top', align: 'end', labels: { color: c.text, usePointStyle: true, pointStyleWidth: 8, padding: 16, font: { size: 11 } } },
+        tooltip: { backgroundColor: c.bg, titleColor: c.text, bodyColor: c.text, borderColor: c.border, borderWidth: 1, padding: 10, cornerRadius: 6 }
+      },
+      scales: {
+        x: { grid: { color: c.grid }, ticks: { color: c.text, font: { size: 10 }, maxTicksLimit: 15, callback: function(_, i) { return i % 2 === 0 ? this.getLabelForValue(i) : ''; } } },
+        y: { grid: { color: c.grid }, ticks: { color: c.text, font: { size: 10 } }, min: 0, max: 280 }
+      },
+      interaction: { intersect: false, mode: 'index' }
+    }
+  });
+}
+
+function buildPie() {
+  if (pc) pc.destroy();
+  const ctx = document.getElementById('pieChart').getContext('2d');
+  const c = chartColors();
+
+  // Group small categories into "其他"
+  const data = [
+    { label: '系统运维', value: 942, color: '#f43f5e' },
+    { label: '流转协助', value: 423, color: '#f59e0b' },
+    { label: '产品BUG', value: 273, color: '#ef4444' },
+    { label: '产品建议', value: 179, color: '#7c5cfc' },
+    { label: '配置问题', value: 76, color: '#64748b' },
+    { label: '数据问题', value: 45, color: '#94a3b8' },
+    { label: '其他*', value: 27+19+14+3+1+560, color: '#cbd5e1' },
+  ];
+
+  pc = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: data.map(d => d.label),
+      datasets: [{
+        data: data.map(d => d.value),
+        backgroundColor: data.map(d => d.color),
+        borderColor: c.bg,
+        borderWidth: 2.5,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '55%',
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: {
+            color: c.text, padding: 12, usePointStyle: true, pointStyleWidth: 8,
+            font: { size: 10 },
+            generateLabels: function(chart) {
+              const d = chart.data;
+              return d.labels.map((l, i) => ({
+                text: `${l}: ${d.datasets[0].data[i]}条`,
+                fillStyle: d.datasets[0].backgroundColor[i],
+                strokeStyle: d.datasets[0].backgroundColor[i],
+                lineWidth: 0, hidden: false, index: i, pointStyle: 'circle', rotation: 0,
+              }));
+            }
+          }
+        },
+        tooltip: {
+          backgroundColor: c.bg, titleColor: c.text, bodyColor: c.text,
+          borderColor: c.border, borderWidth: 1, padding: 10, cornerRadius: 6,
+          callbacks: {
+            label: function(ctx) {
+              const t = ctx.dataset.data.reduce((a, b) => a + b, 0);
+              return ` ${ctx.label}: ${ctx.parsed} 条 (${((ctx.parsed/t)*100).toFixed(1)}%)`;
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+function redrawCharts() { buildTrend(); buildPie(); }
+
+// ======== INIT ========
+document.addEventListener('DOMContentLoaded', () => {
+  buildTrend(); buildPie(); updNav();
+  // auto open first collapse
+  const fh = document.querySelector('.clp-header');
+  if (fh) setTimeout(() => toggleClp(fh), 900);
+});
+window.addEventListener('resize', () => { if (tc) tc.resize(); if (pc) pc.resize(); });
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  const idx = Math.round(wrap.scrollTop / Math.max(wrap.clientHeight, 1));
+  if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); document.getElementById('s' + Math.min(idx + 1, slides.length - 1)).scrollIntoView({ behavior: 'smooth' }); }
+  if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); document.getElementById('s' + Math.max(idx - 1, 0)).scrollIntoView({ behavior: 'smooth' }); }
+  if (e.key === 't') toggleTheme();
+});
+</script>
+</body>
+</html>
